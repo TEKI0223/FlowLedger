@@ -1,10 +1,15 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, categories, transactions } from "@/db/schema";
-import { convertToCurrency, type Currency } from "@/domain/finance";
+import { getEffectiveRecurringDate } from "@/domain/date-shift";
+import { convertToCurrency, type Currency, type TransactionType } from "@/domain/finance";
 import { buildCategoryOptions } from "@/features/categories/data";
+import { listPendingCardRepayments } from "@/features/credit-cards/data";
 import { getExchangeRate } from "@/features/exchange-rates/data";
+import { listPendingRecurringItems } from "@/features/recurring/data";
+import { countPendingRefunds } from "@/features/refunds/data";
 import { getCurrentUserId } from "@/lib/auth";
+import { todayIsoDate } from "@/lib/dates";
 
 function monthBounds(now = new Date()) {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -34,6 +39,139 @@ export type MonthlyExpenseRankingItem = {
 };
 
 export type MonthlyExpenseRanking = Record<Currency, MonthlyExpenseRankingItem[]>;
+
+export type MonthlyDailyFlow = {
+  /** 当月天数 */
+  daysInMonth: number;
+  /** 今天是几号（1-based），用于高亮当天柱子 */
+  today: number;
+  /** 每日支出，index 0 = 1 号；按币种分开 */
+  expense: Record<Currency, number[]>;
+  /** 每日收入，index 0 = 1 号；按币种分开 */
+  income: Record<Currency, number[]>;
+};
+
+/** 首页每日收支柱状图用：按天聚合当月收入 / 支出，日元、人民币分开。 */
+export async function getMonthlyDailyFlow(todayIso: string = todayIsoDate()): Promise<MonthlyDailyFlow> {
+  const ownerUserId = await getCurrentUserId();
+  const [year, month] = todayIso.split("-").map(Number);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const today = Number(todayIso.slice(8, 10));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const start = `${year}-${pad(month)}-01`;
+  const next = month === 12 ? `${year + 1}-01-01` : `${year}-${pad(month + 1)}-01`;
+
+  const [incomeRows, expenseRows] = await Promise.all([
+    db
+      .select({
+        day: transactions.occurredOn,
+        currency: transactions.currency,
+        totalMinor: sql<number>`coalesce(sum(${transactions.amountMinor}), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.type, "income"),
+          eq(transactions.ownerUserId, ownerUserId),
+          gte(transactions.occurredOn, start),
+          lt(transactions.occurredOn, next),
+        ),
+      )
+      .groupBy(transactions.occurredOn, transactions.currency),
+    db
+      .select({
+        day: transactions.occurredOn,
+        currency: transactions.currency,
+        totalMinor: sql<number>`coalesce(sum(${transactions.amountMinor}), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.type, "expense"),
+          eq(transactions.ownerUserId, ownerUserId),
+          eq(transactions.includeInExpenseStats, true),
+          gte(transactions.occurredOn, start),
+          lt(transactions.occurredOn, next),
+        ),
+      )
+      .groupBy(transactions.occurredOn, transactions.currency),
+  ]);
+
+  const emptySeries = (): Record<Currency, number[]> => ({
+    JPY: new Array(daysInMonth).fill(0),
+    CNY: new Array(daysInMonth).fill(0),
+  });
+  const income = emptySeries();
+  const expense = emptySeries();
+
+  const fill = (target: Record<Currency, number[]>, rows: typeof incomeRows) => {
+    for (const row of rows) {
+      const dayOfMonth = Number(row.day.slice(8, 10));
+      if (dayOfMonth >= 1 && dayOfMonth <= daysInMonth) {
+        target[row.currency][dayOfMonth - 1] = row.totalMinor;
+      }
+    }
+  };
+  fill(income, incomeRows);
+  fill(expense, expenseRows);
+
+  return { daysInMonth, today, income, expense };
+}
+
+export type DashboardTodoData = {
+  recurring: Array<{
+    id: string;
+    name: string;
+    type: TransactionType;
+    /** 不定额周期项为 null */
+    amountMinor: number | null;
+    currency: Currency;
+    /** 调整后的实际生效日 */
+    date: string;
+  }>;
+  cardRepayments: Array<{
+    cardId: string;
+    cardName: string;
+    remainingMinor: number;
+    currency: Currency;
+    dueDate: string;
+  }>;
+  refundCount: number;
+  totalCount: number;
+};
+
+/** 首页「待办」用：把待确认周期项、待还信用卡、待退款聚合成可直接渲染的简要信息。 */
+export async function getDashboardTodos(): Promise<DashboardTodoData> {
+  const [recurringItems, cardRepayments, refundCount] = await Promise.all([
+    listPendingRecurringItems(),
+    listPendingCardRepayments(),
+    countPendingRefunds(),
+  ]);
+
+  const recurring = recurringItems.map((item) => ({
+    id: item.id,
+    name: item.name,
+    type: item.type,
+    amountMinor: item.amountMinor,
+    currency: item.currency,
+    date: getEffectiveRecurringDate(item),
+  }));
+
+  const cards = cardRepayments.map((c) => ({
+    cardId: c.cardId,
+    cardName: c.cardName,
+    remainingMinor: c.remainingMinor,
+    currency: c.currency,
+    dueDate: c.dueDate,
+  }));
+
+  return {
+    recurring,
+    cardRepayments: cards,
+    refundCount,
+    totalCount: recurring.length + cards.length + refundCount,
+  };
+}
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const ownerUserId = await getCurrentUserId();

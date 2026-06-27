@@ -1,142 +1,180 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { useState } from "react";
-import {
-  BellIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CreditCardIcon,
-  ReceiptIcon,
-  RepeatIcon,
-} from "lucide-react";
+import { BellIcon, ChevronRightIcon, CreditCardIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
+import { MoneyText } from "@/components/privacy/money-text";
 import { Card, CardContent } from "@/components/ui/card";
+import { transactionTypeLabels } from "@/domain/finance";
+import { todayIsoDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import type { DashboardTodoData } from "./data";
 
 type DashboardTodosProps = {
-  pendingRecurringCount: number;
-  pendingRefundCount: number;
-  pendingCardRepaymentCount: number;
+  todos: DashboardTodoData;
 };
 
-const todoStyles = {
-  recurring: {
-    icon: RepeatIcon,
-    label: "周期项",
-    href: "/recurring/pending",
-    activeClass: "border-adjustment/30 bg-adjustment/5 text-adjustment",
-  },
-  refund: {
-    icon: ReceiptIcon,
-    label: "退款",
-    href: "/refunds",
-    activeClass: "border-transfer/30 bg-transfer/5 text-transfer",
-  },
-  cardRepayment: {
-    icon: CreditCardIcon,
-    label: "信用卡还款",
-    href: "/credit-cards",
-    activeClass: "border-expense/30 bg-expense/5 text-expense",
-  },
-};
+const MAX_PER_GROUP = 4;
 
-export function DashboardTodos({
-  pendingRecurringCount,
-  pendingRefundCount,
-  pendingCardRepaymentCount,
-}: DashboardTodosProps) {
-  const totalCount = pendingRecurringCount + pendingRefundCount + pendingCardRepaymentCount;
-  const hasTodos = totalCount > 0;
-  const [open, setOpen] = useState(false);
-  const allItems = [
-    {
-      key: "recurring",
-      count: pendingRecurringCount,
-      ...todoStyles.recurring,
-    },
-    {
-      key: "cardRepayment",
-      count: pendingCardRepaymentCount,
-      ...todoStyles.cardRepayment,
-    },
-    {
-      key: "refund",
-      count: pendingRefundCount,
-      ...todoStyles.refund,
-    },
-  ];
-  const visibleItems = open ? allItems : allItems.filter((item) => item.count > 0);
-  const ToggleIcon = open ? ChevronUpIcon : ChevronDownIcon;
+export function DashboardTodos({ todos }: DashboardTodosProps) {
+  const hasTodos = todos.totalCount > 0;
+  const today = todayIsoDate();
 
   return (
     <section aria-label="待办">
       <Card size="sm">
         <CardContent className="space-y-3">
-          <button
-            type="button"
-            onClick={() => setOpen((value) => !value)}
-            className="flex w-full items-center justify-between gap-3 text-left"
-          >
+          <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 text-sm font-semibold">
               <BellIcon className="size-4 text-muted-foreground" />
               待办
             </span>
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              {hasTodos ? `${totalCount} 项` : "无待办"}
-              <ToggleIcon className="size-3.5" />
+            <span className="text-xs text-muted-foreground">
+              {hasTodos ? `${todos.totalCount} 项` : "无待办"}
             </span>
-          </button>
+          </div>
 
-          {!hasTodos && !open ? null : (
+          {hasTodos ? (
             <div className="grid gap-2">
-              {visibleItems.map((item) => (
-                <TodoRow
-                  key={item.key}
-                  href={item.href}
-                  label={item.label}
-                  count={item.count}
-                  icon={item.icon}
-                  activeClass={item.activeClass}
-                />
-              ))}
+              {todos.cardRepayments.length > 0 ? (
+                <TodoGroup
+                  icon={CreditCardIcon}
+                  label="信用卡还款"
+                  count={todos.cardRepayments.length}
+                  href="/credit-cards"
+                  tone="text-expense"
+                >
+                  {todos.cardRepayments.slice(0, MAX_PER_GROUP).map((c) => (
+                    <TodoItemRow
+                      key={`${c.cardId}-${c.dueDate}`}
+                      href={`/credit-cards/${c.cardId}`}
+                      title={c.cardName}
+                      meta={
+                        <>
+                          待还{" "}
+                          <MoneyText
+                            amountMinor={c.remainingMinor}
+                            currency={c.currency}
+                            showCurrencyCode={false}
+                          />{" "}
+                          · {fmtDate(c.dueDate, today)}到期
+                        </>
+                      }
+                    />
+                  ))}
+                </TodoGroup>
+              ) : null}
+
+              {todos.recurring.length > 0 ? (
+                <TodoGroup
+                  icon={RepeatIcon}
+                  label="周期项"
+                  count={todos.recurring.length}
+                  href="/recurring/pending"
+                  tone="text-adjustment"
+                >
+                  {todos.recurring.slice(0, MAX_PER_GROUP).map((r) => (
+                    <TodoItemRow
+                      key={r.id}
+                      href="/recurring/pending"
+                      title={r.name}
+                      meta={
+                        <>
+                          {transactionTypeLabels[r.type]}{" "}
+                          {r.amountMinor === null ? (
+                            "金额待定"
+                          ) : (
+                            <MoneyText
+                              amountMinor={r.amountMinor}
+                              currency={r.currency}
+                              showCurrencyCode={false}
+                            />
+                          )}{" "}
+                          · {fmtDate(r.date, today)}
+                        </>
+                      }
+                    />
+                  ))}
+                </TodoGroup>
+              ) : null}
+
+              {todos.refundCount > 0 ? (
+                <TodoGroup
+                  icon={ReceiptIcon}
+                  label="退款"
+                  count={todos.refundCount}
+                  href="/refunds"
+                  tone="text-transfer"
+                >
+                  <TodoItemRow href="/refunds" title="待到账退款" meta={<>{todos.refundCount} 笔</>} />
+                </TodoGroup>
+              ) : null}
             </div>
-          )}
+          ) : null}
         </CardContent>
       </Card>
     </section>
   );
 }
 
-function TodoRow({
-  href,
+function TodoGroup({
+  icon: Icon,
   label,
   count,
-  icon: Icon,
-  activeClass,
+  href,
+  tone,
+  children,
 }: {
-  href: string;
+  icon: typeof RepeatIcon;
   label: string;
   count: number;
-  icon: typeof RepeatIcon;
-  activeClass: string;
+  href: string;
+  tone: string;
+  children: ReactNode;
 }) {
-  const active = count > 0;
+  const more = Math.max(0, count - MAX_PER_GROUP);
 
+  return (
+    <div className="rounded-lg border border-border p-2">
+      <Link
+        href={href}
+        className="mb-1 flex items-center justify-between gap-2 px-1 py-0.5 text-xs font-semibold"
+      >
+        <span className={cn("inline-flex items-center gap-1.5", tone)}>
+          <Icon className="size-4" />
+          {label}
+          <span className="font-normal text-muted-foreground">· {count}</span>
+        </span>
+        <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+      </Link>
+      <div className="space-y-0.5">{children}</div>
+      {more > 0 ? (
+        <Link
+          href={href}
+          className="mt-1 block px-2 text-xs text-muted-foreground hover:text-foreground"
+        >
+          查看全部 {count} 项 →
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+function TodoItemRow({ href, title, meta }: { href: string; title: string; meta: ReactNode }) {
   return (
     <Link
       href={href}
-      className={cn(
-        "flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-sm transition-colors hover:bg-muted/50",
-        active && activeClass,
-      )}
+      className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/60"
     >
-      <span className="flex items-center gap-2">
-        <Icon className="size-4" />
-        <span>{label}</span>
-      </span>
-      <span className={cn("font-semibold tabular-nums", !active && "text-muted-foreground")}>
-        {count}
-      </span>
+      <span className="min-w-0 truncate">{title}</span>
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{meta}</span>
     </Link>
   );
+}
+
+/** ISO 日期 → 今天 / M/D */
+function fmtDate(iso: string, today: string): string {
+  if (iso === today) return "今天";
+  const [, m, d] = iso.split("-");
+  return `${Number(m)}/${Number(d)}`;
 }

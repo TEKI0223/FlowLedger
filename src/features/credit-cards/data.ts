@@ -57,6 +57,9 @@ export type PendingCardRepayment = {
   cardName: string;
   periodEnd: string;
   dueDate: string;
+  /** 这一期还差多少（应还 - 已还） */
+  remainingMinor: number;
+  currency: Currency;
 };
 
 /**
@@ -71,6 +74,14 @@ export async function countPendingCardRepayments(): Promise<number> {
 
 export async function countPendingCardRepaymentsForUser(ownerUserId: string): Promise<number> {
   return (await listPendingCardRepaymentsForUser(ownerUserId)).length;
+}
+
+/** 当前用户的待还信用卡账单列表（给首页待办展示简要信息用）。 */
+export async function listPendingCardRepayments(
+  today: string = todayIsoDate(),
+): Promise<PendingCardRepayment[]> {
+  const ownerUserId = await getCurrentUserId();
+  return listPendingCardRepaymentsForUser(ownerUserId, today);
 }
 
 export async function listPendingCardRepaymentsForUser(
@@ -93,6 +104,8 @@ export async function listPendingCardRepaymentsForUser(
         cardName: card.account.name,
         periodEnd: s.periodEnd,
         dueDate: s.dueDate,
+        remainingMinor: s.totalAmountMinor - s.repaidAmountMinor,
+        currency: card.account.currency,
       });
     }
   }

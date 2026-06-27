@@ -1,4 +1,8 @@
-import { Card } from "@/components/ui/card";
+"use client";
+
+import { useState } from "react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { MoneyText } from "@/components/privacy/money-text";
 import type { DashboardSummary } from "./data";
 
@@ -9,6 +13,9 @@ type DashboardHeroProps = {
 type MoneyTone = "income" | "expense" | "balance";
 
 export function DashboardHero({ summary }: DashboardHeroProps) {
+  const [open, setOpen] = useState(false);
+  const ToggleIcon = open ? ChevronUpIcon : ChevronDownIcon;
+
   const progress = monthProgress();
   const balance = {
     JPY: summary.income.JPY - summary.expense.JPY,
@@ -38,33 +45,63 @@ export function DashboardHero({ summary }: DashboardHeroProps) {
   ];
 
   return (
-    <section aria-label="本月概览" className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {metrics.map((metric) => (
-          <Card className="gap-3 px-4 py-4" key={metric.label}>
-            <p className="text-xs font-medium text-muted-foreground">{metric.label}</p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-1">
-              <MoneyLine currency="JPY" amountMinor={metric.values.JPY} tone={metric.tone} />
-              <MoneyLine currency="CNY" amountMinor={metric.values.CNY} tone={metric.tone} />
+    <section aria-label="本月概览">
+      <Card size="sm">
+        <CardContent className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <span className="text-sm font-semibold">本月概览</span>
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              {open ? "收起" : "展开"}
+              <ToggleIcon className="size-3.5" />
+            </span>
+          </button>
+
+          {open ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {metrics.map((metric) => (
+                  <div
+                    key={metric.label}
+                    className="space-y-2 rounded-lg border border-border px-4 py-3"
+                  >
+                    <p className="text-xs font-medium text-muted-foreground">{metric.label}</p>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-1">
+                      <MoneyLine currency="JPY" amountMinor={metric.values.JPY} tone={metric.tone} />
+                      <MoneyLine currency="CNY" amountMinor={metric.values.CNY} tone={metric.tone} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2 rounded-lg bg-muted/40 px-4 py-3">
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${progress.percent}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  已过 {progress.elapsed}/{progress.total} 天，已花 JPY{" "}
+                  <MoneyText
+                    amountMinor={summary.expense.JPY}
+                    currency="JPY"
+                    showCurrencyCode={false}
+                  />{" "}
+                  / CNY{" "}
+                  <MoneyText
+                    amountMinor={summary.expense.CNY}
+                    currency="CNY"
+                    showCurrencyCode={false}
+                  />
+                </p>
+              </div>
             </div>
-          </Card>
-        ))}
-      </div>
-      <Card size="sm" className="px-4 py-3">
-        <div className="space-y-2">
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            已过 {progress.elapsed}/{progress.total} 天，已花 JPY{" "}
-            <MoneyText amountMinor={summary.expense.JPY} currency="JPY" showCurrencyCode={false} />{" "}
-            / CNY{" "}
-            <MoneyText amountMinor={summary.expense.CNY} currency="CNY" showCurrencyCode={false} />
-          </p>
-        </div>
+          ) : null}
+        </CardContent>
       </Card>
     </section>
   );

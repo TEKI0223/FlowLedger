@@ -23,7 +23,9 @@ export function PrivacyProvider({
   const value = useMemo<PrivacyContextValue>(() => {
     function setPrivacyMode(enabled: boolean) {
       setPrivacyModeState(enabled);
-      document.cookie = `${cookieName}=${enabled ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+      // 会话级 cookie（不设 max-age）：同一会话内刷新 / 跳页保持当前选择，
+      // 关掉 app 重开即失效，下次打开默认关闭。
+      document.cookie = `${cookieName}=${enabled ? "1" : "0"}; path=/; samesite=lax`;
     }
 
     return {

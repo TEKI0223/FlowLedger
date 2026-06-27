@@ -17,15 +17,25 @@ type DashboardAssetsProps = {
 };
 
 export function DashboardAssets({ summary, accounts }: DashboardAssetsProps) {
-  const [open, setOpen] = useState(false);
-  const ToggleIcon = open ? ChevronUpIcon : ChevronDownIcon;
+  // 整块默认折叠，点击展开；账户明细是展开后的二级折叠。
+  const [sectionOpen, setSectionOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const SectionToggle = sectionOpen ? ChevronUpIcon : ChevronDownIcon;
+  const AccountsToggle = accountsOpen ? ChevronUpIcon : ChevronDownIcon;
 
   return (
-    <section aria-label="账户余额">
+    <section aria-label="总资产">
       <Card>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">总资产</h2>
+            <button
+              type="button"
+              onClick={() => setSectionOpen((value) => !value)}
+              className="inline-flex items-center gap-1 text-left"
+            >
+              <span className="text-sm font-semibold">总资产</span>
+              <SectionToggle className="size-3.5 text-muted-foreground" />
+            </button>
             <Link
               href="/accounts"
               className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -35,57 +45,69 @@ export function DashboardAssets({ summary, accounts }: DashboardAssetsProps) {
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <AssetMetric
-              label="JPY"
-              value={
-                <MoneyText amountMinor={summary.assets.JPY} currency="JPY" showCurrencyCode={false} />
-              }
-            />
-            <AssetMetric
-              label="CNY"
-              value={
-                <MoneyText amountMinor={summary.assets.CNY} currency="CNY" showCurrencyCode={false} />
-              }
-            />
-          </div>
-
-          <AssetMetric
-            label="折算净资产"
-            value={
-              <MoneyText
-                amountMinor={summary.netWorth.amountMinor}
-                currency={summary.netWorth.baseCurrency}
-              />
-            }
-            note={
-              summary.netWorth.rateCnyToJpy === null
-                ? "缺少汇率"
-                : `1 CNY = ${summary.netWorth.rateCnyToJpy.toFixed(2)} JPY`
-            }
-            emphasized
-          />
-
-          <button
-            type="button"
-            onClick={() => setOpen((value) => !value)}
-            className="flex w-full items-center justify-between border-t border-border pt-3 text-left"
-          >
-            <span className="text-sm font-medium">账户明细</span>
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              {accounts.length} 个账户 · {open ? "收起" : "展开"}
-              <ToggleIcon className="size-3.5" />
-            </span>
-          </button>
-
-          {open ? (
-            <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">点击账户进入详情</p>
-              <div className="grid gap-3 md:grid-cols-2">
-                <AccountCurrencyGroup currency="JPY" accounts={accounts} />
-                <AccountCurrencyGroup currency="CNY" accounts={accounts} />
+          {sectionOpen ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <AssetMetric
+                  label="JPY"
+                  value={
+                    <MoneyText
+                      amountMinor={summary.assets.JPY}
+                      currency="JPY"
+                      showCurrencyCode={false}
+                    />
+                  }
+                />
+                <AssetMetric
+                  label="CNY"
+                  value={
+                    <MoneyText
+                      amountMinor={summary.assets.CNY}
+                      currency="CNY"
+                      showCurrencyCode={false}
+                    />
+                  }
+                />
               </div>
-            </div>
+
+              <AssetMetric
+                label="折算净资产"
+                value={
+                  <MoneyText
+                    amountMinor={summary.netWorth.amountMinor}
+                    currency={summary.netWorth.baseCurrency}
+                  />
+                }
+                note={
+                  summary.netWorth.rateCnyToJpy === null
+                    ? "缺少汇率"
+                    : `1 CNY = ${summary.netWorth.rateCnyToJpy.toFixed(2)} JPY`
+                }
+                emphasized
+              />
+
+              <button
+                type="button"
+                onClick={() => setAccountsOpen((value) => !value)}
+                className="flex w-full items-center justify-between border-t border-border pt-3 text-left"
+              >
+                <span className="text-sm font-medium">账户明细</span>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  {accounts.length} 个账户 · {accountsOpen ? "收起" : "展开"}
+                  <AccountsToggle className="size-3.5" />
+                </span>
+              </button>
+
+              {accountsOpen ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">点击账户进入详情</p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <AccountCurrencyGroup currency="JPY" accounts={accounts} />
+                    <AccountCurrencyGroup currency="CNY" accounts={accounts} />
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : null}
         </CardContent>
       </Card>
