@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   ArrowRightIcon,
   BellIcon,
-  CreditCardIcon,
   FolderTreeIcon,
   LayersIcon,
   LogOutIcon,
@@ -48,12 +47,7 @@ const manageItems = [
     href: "/recurring",
     icon: RepeatIcon,
   },
-  {
-    label: "信用卡",
-    description: "查看信用卡账单和还款入口",
-    href: "/credit-cards",
-    icon: CreditCardIcon,
-  },
+  // 信用卡已提升为底部导航独立 tab（见 bottom-tab-bar），这里不再重复入口。
   {
     label: "退款追踪",
     description: "跟踪待到账退款",

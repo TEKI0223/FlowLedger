@@ -20,9 +20,11 @@ import { cn } from "@/lib/utils";
 type DeleteTransactionButtonProps = {
   id: string;
   className?: string;
+  /** 删除成功后跳回的站内地址（带上来源页的筛选条件）。 */
+  returnTo?: string;
 };
 
-export function DeleteTransactionButton({ id, className }: DeleteTransactionButtonProps) {
+export function DeleteTransactionButton({ id, className, returnTo }: DeleteTransactionButtonProps) {
   return (
     <AlertDialog>
       <AlertDialogTrigger
@@ -51,6 +53,7 @@ export function DeleteTransactionButton({ id, className }: DeleteTransactionButt
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <form action={deleteTransaction.bind(null, id)} className="w-full sm:w-auto">
+            {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
             <ConfirmDeleteButton />
           </form>
         </AlertDialogFooter>

@@ -6,6 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import {
+  getNextStatementPeriodEnd,
+  getPreviousStatementPeriodEnd,
+  type CreditCardConfig,
+  type CycleBoundary,
+  type PaymentMonthOffset,
+} from "@/domain/credit-card";
 import { formatAccountName } from "@/features/accounts/labels";
 import { getCardStatement, getCreditCard } from "@/features/credit-cards/data";
 import { StatementTransactionList } from "@/features/credit-cards/statement-transaction-list";
@@ -27,6 +34,19 @@ export default async function StatementDetailPage({ params }: Props) {
 
   const remaining = statement.totalAmountMinor - statement.repaidAmountMinor;
   const currency = card.account.currency;
+
+  // 给「移到上一期 / 下一期」按钮算相邻两期的 periodEnd
+  const config: CreditCardConfig = {
+    closingDay: card.closingDay,
+    paymentDay: card.paymentDay,
+    paymentMonthOffset: card.paymentMonthOffset as PaymentMonthOffset,
+    cycleBoundary: card.cycleBoundary as CycleBoundary,
+  };
+  const moveControl = {
+    cardId: card.id,
+    prevPeriodEnd: getPreviousStatementPeriodEnd(statement.periodEnd, config),
+    nextPeriodEnd: getNextStatementPeriodEnd(statement.periodEnd, config),
+  };
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 md:px-6 md:pt-6">
@@ -126,7 +146,12 @@ export default async function StatementDetailPage({ params }: Props) {
 
       {statement.transactions.length > 0 || statement.installmentEntries.length > 0 ? (
         <section className="mt-5 space-y-3">
-          <StatementTransactionList statement={statement} currency={currency} label="消费明细" />
+          <StatementTransactionList
+            statement={statement}
+            currency={currency}
+            label="消费明细"
+            moveControl={moveControl}
+          />
         </section>
       ) : (
         <section className="mt-5">

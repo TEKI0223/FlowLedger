@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3Icon, CirclePlusIcon, HomeIcon, ListIcon, SettingsIcon } from "lucide-react";
+import { CirclePlusIcon, CreditCardIcon, HomeIcon, ListIcon, SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const tabs = [
@@ -29,10 +29,10 @@ const tabs = [
     isActive: (pathname: string) => pathname.startsWith("/entry"),
   },
   {
-    label: "统计",
-    href: "/stats",
-    icon: BarChart3Icon,
-    isActive: (pathname: string) => pathname.startsWith("/stats"),
+    label: "信用卡",
+    href: "/credit-cards",
+    icon: CreditCardIcon,
+    isActive: (pathname: string) => pathname.startsWith("/credit-cards"),
   },
   {
     label: "管理",
@@ -44,8 +44,7 @@ const tabs = [
       pathname.startsWith("/templates") ||
       pathname.startsWith("/recurring") ||
       pathname.startsWith("/refunds") ||
-      pathname.startsWith("/installments") ||
-      pathname.startsWith("/credit-cards"),
+      pathname.startsWith("/installments"),
   },
 ];
 

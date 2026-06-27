@@ -106,6 +106,9 @@ export default async function CreditCardRepayPage({ params, searchParams }: Repa
               currency: card.account.currency,
               sourceAccountId: card.repaymentAccountId ?? undefined,
               targetAccountId: card.accountId,
+              // 把还款明确绑定到这一期：账单页据此归集，不再靠日期窗口，
+              // 避免在扣款日当天之后还款被算到下一期。
+              creditCardStatementOverride: targetStatement.periodEnd,
               note: `还款 ${targetStatement.periodEnd}`,
             }}
             submitLabel="保存还款"

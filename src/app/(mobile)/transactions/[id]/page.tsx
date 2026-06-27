@@ -17,15 +17,24 @@ type TransactionEditPageProps = {
   params: Promise<{
     id: string;
   }>;
+  searchParams: Promise<{ returnTo?: string }>;
 };
 
-export default async function TransactionEditPage({ params }: TransactionEditPageProps) {
+export default async function TransactionEditPage({
+  params,
+  searchParams,
+}: TransactionEditPageProps) {
   const { id } = await params;
+  const { returnTo } = await searchParams;
   const [transaction, lookups] = await Promise.all([getTransaction(id), getTransactionLookups()]);
 
   if (!transaction) {
     notFound();
   }
+
+  // 只接受站内相对路径（防开放重定向）；action 里还会再校验一次。
+  const safeReturnTo =
+    returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : undefined;
 
   const action = updateTransaction.bind(null, transaction.id);
   const amountValue = formatMinorForInput({
@@ -40,6 +49,7 @@ export default async function TransactionEditPage({ params }: TransactionEditPag
           <h1 className="text-2xl font-bold tracking-tight md:text-3xl">交易详情</h1>
           <DeleteTransactionButton
             id={transaction.id}
+            returnTo={safeReturnTo}
             className="h-8 border border-destructive/25 bg-destructive/10 px-3 text-xs"
           />
         </div>
@@ -86,6 +96,7 @@ export default async function TransactionEditPage({ params }: TransactionEditPag
             }}
             submitLabel="保存修改"
             mode="edit"
+            returnTo={safeReturnTo}
           />
         </CardContent>
       </Card>

@@ -11,9 +11,12 @@ export type HydratedTransaction = Awaited<ReturnType<typeof listTransactions>>[n
 export function TransactionsTable({
   transactions,
   emptyHint = "没有匹配的交易。",
+  returnTo,
 }: {
   transactions: HydratedTransaction[];
   emptyHint?: string;
+  /** 进详情页时带上的返回地址（含当前筛选条件），保存/删除后跳回这里。 */
+  returnTo?: string;
 }) {
   if (transactions.length === 0) {
     return (
@@ -75,7 +78,11 @@ export function TransactionsTable({
               </td>
               <td className="px-4 py-2.5 text-right">
                 <Link
-                  href={`/transactions/${transaction.id}`}
+                  href={
+                    returnTo
+                      ? `/transactions/${transaction.id}?returnTo=${encodeURIComponent(returnTo)}`
+                      : `/transactions/${transaction.id}`
+                  }
                   className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
                   详情

@@ -34,6 +34,16 @@ export default async function PCTransactionsPage({ searchParams }: PCTransaction
     : rawTransactions;
   const filterLabels = getTransactionFilterLabels(filters, lookups);
 
+  // 带着当前筛选/搜索条件进详情页，保存/删除后能原样跳回。
+  const returnParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(rawSearchParams)) {
+    const single = getSingleParam(value).trim();
+    if (single) returnParams.set(key, single);
+  }
+  const returnTo = returnParams.toString()
+    ? `/pc/transactions?${returnParams.toString()}`
+    : "/pc/transactions";
+
   return (
     <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 py-5 md:px-6 lg:px-8">
       <header>
@@ -73,7 +83,7 @@ export default async function PCTransactionsPage({ searchParams }: PCTransaction
           ) : null}
         </CardHeader>
         <CardContent className="p-0">
-          <TransactionsTable transactions={transactions} />
+          <TransactionsTable transactions={transactions} returnTo={returnTo} />
         </CardContent>
       </Card>
     </main>

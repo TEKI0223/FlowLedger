@@ -15,12 +15,20 @@ type TransactionsPageProps = {
 };
 
 export default async function TransactionsPage({ searchParams }: TransactionsPageProps) {
-  const filters = parseTransactionFilters(await searchParams);
+  const rawParams = await searchParams;
+  const filters = parseTransactionFilters(rawParams);
   const [transactions, lookups] = await Promise.all([
     listTransactions(80, filters),
     getTransactionLookups(),
   ]);
   const filterLabels = getTransactionFilterLabels(filters, lookups);
+
+  // 带着当前筛选条件进编辑页，保存/删除后能原样跳回（修复筛选丢失）。
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(rawParams)) {
+    if (typeof value === "string" && value.trim()) query.set(key, value);
+  }
+  const returnTo = query.toString() ? `/transactions?${query.toString()}` : "/transactions";
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 md:px-6 md:pt-6">
@@ -51,7 +59,11 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
         ) : (
           <div className="min-w-0 space-y-3">
             {transactions.map((transaction) => (
-              <TransactionCard transaction={transaction} key={transaction.id} />
+              <TransactionCard
+                transaction={transaction}
+                returnTo={returnTo}
+                key={transaction.id}
+              />
             ))}
           </div>
         )}

@@ -8,7 +8,6 @@ import {
 import {
   getPreviousStatementPeriodEnd,
   getStatementPeriod,
-  listAdjacentStatementPeriods,
   type CreditCardConfig,
   type CycleBoundary,
   type PaymentMonthOffset,
@@ -100,24 +99,15 @@ export async function listPendingCardRepaymentsForUser(
   return pending;
 }
 
-export type CreditCardStatementOption = {
-  /** 用作 form value：账单的 periodEnd（YYYY-MM-DD） */
-  periodEnd: string;
-  periodStart: string;
-  dueDate: string;
-  /** 是否就是 anchor 所在的当期 */
-  isCurrent: boolean;
-};
-
 /**
- * 给"按账户 id 查询附近账单期"的下拉用。
- * 返回 Map<信用卡 accountId, 该卡前后几期的账单>。
+ * 返回每张信用卡的归期配置，按信用卡 accountId 索引。
+ *
+ * 给交易表单的「归入账单」下拉用：表单会用这份 config 在浏览器端、
+ * 以「当前交易日期」为锚实时算出可选账单期（见 transaction-form.tsx）。
+ * 之所以传 config 而不是预先算好的期列表，是因为可选期必须随交易日期
+ * 联动——固定以「今天」为锚的列表无法把交易挪到它自己所属期的上一期。
  */
-export async function getCreditCardStatementOptions(
-  anchor: string = todayIsoDate(),
-  past: number = 1,
-  future: number = 2,
-): Promise<Record<string, CreditCardStatementOption[]>> {
+export async function getCreditCardConfigsByAccountId(): Promise<Record<string, CreditCardConfig>> {
   const ownerUserId = await getCurrentUserId();
   const rows = await db
     .select({
@@ -130,22 +120,14 @@ export async function getCreditCardStatementOptions(
     .from(creditCards)
     .where(eq(creditCards.ownerUserId, ownerUserId));
 
-  const result: Record<string, CreditCardStatementOption[]> = {};
+  const result: Record<string, CreditCardConfig> = {};
   for (const row of rows) {
-    const config: CreditCardConfig = {
+    result[row.accountId] = {
       closingDay: row.closingDay,
       paymentDay: row.paymentDay,
       paymentMonthOffset: row.paymentMonthOffset as PaymentMonthOffset,
       cycleBoundary: row.cycleBoundary as CycleBoundary,
     };
-    const current = getStatementPeriod(anchor, config);
-    const periods = listAdjacentStatementPeriods(anchor, config, { past, future });
-    result[row.accountId] = periods.map((p) => ({
-      periodEnd: p.periodEnd,
-      periodStart: p.periodStart,
-      dueDate: p.dueDate,
-      isCurrent: p.periodEnd === current.periodEnd,
-    }));
   }
 
   return result;
@@ -414,9 +396,14 @@ async function listCardStatementsByPeriodEnds(
         return "0000-00-00";
       }
     })();
-    const repays = repaymentTxs.filter(
-      (tx) => tx.occurredOn > previousDueDate && tx.occurredOn <= period.dueDate,
-    );
+    const repays = repaymentTxs.filter((tx) => {
+      // 显式指派了账单期的还款（还款页会写 creditCardStatementOverride）优先按它归集；
+      // 否则回退到按扣款日窗口判断。这样扣款日当天之后还款也能归到正确的那一期。
+      if (tx.creditCardStatementOverride) {
+        return tx.creditCardStatementOverride === period.periodEnd;
+      }
+      return tx.occurredOn > previousDueDate && tx.occurredOn <= period.dueDate;
+    });
 
     const txTotalMinor = txs.reduce((sum, tx) => sum + tx.amountMinor, 0);
     const installmentTotalMinor = installmentEntries.reduce((sum, e) => sum + e.amountMinor, 0);

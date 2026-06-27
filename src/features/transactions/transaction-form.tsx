@@ -11,6 +11,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  getStatementPeriod,
+  listAdjacentStatementPeriods,
+  type CreditCardConfig,
+} from "@/domain/credit-card";
+import {
   currencies,
   currencyLabels,
   formatMinorForInput,
@@ -37,11 +42,8 @@ type Lookups = {
   }>;
   categories: CategoryPickerOption[];
   paymentMethods: Array<{ id: string; name: string; defaultAccountId: string | null }>;
-  /** 按信用卡 accountId 索引的可选账单期；非信用卡账户没有 entry */
-  creditCardStatementsByAccountId?: Record<
-    string,
-    Array<{ periodEnd: string; dueDate: string; isCurrent: boolean }>
-  >;
+  /** 按信用卡 accountId 索引的归期配置；非信用卡账户没有 entry */
+  creditCardConfigsByAccountId?: Record<string, CreditCardConfig>;
 };
 
 type Defaults = {
@@ -74,6 +76,11 @@ type TransactionFormProps = {
    * 只在 create + expense/income 时实际渲染；edit/transfer/adjustment 永远 false。
    */
   allowSplits?: boolean;
+  /**
+   * 保存成功后要跳回的站内地址（带上来源页的筛选条件）。
+   * 不传则由 action 默认回 /transactions。
+   */
+  returnTo?: string;
 };
 
 const accountFieldsByType: Record<
@@ -115,6 +122,7 @@ export function TransactionForm({
   hideSubmit = false,
   mode = "create",
   allowSplits = false,
+  returnTo,
 }: TransactionFormProps) {
   const [state, formAction] = useActionState<TransactionActionState, FormData>(
     action,
@@ -135,6 +143,15 @@ export function TransactionForm({
   );
   const [targetAccountId, setTargetAccountId] = useState<string>(
     values?.targetAccountId ?? defaults.targetAccountId ?? "",
+  );
+
+  // 交易日期受控：「归入账单」下拉以这个日期为锚实时算可选账单期，改日期时联动刷新。
+  const [occurredOn, setOccurredOn] = useState<string>(
+    values?.occurredOn ?? defaults.occurredOn ?? todayIsoDate(),
+  );
+  // 手动指派的账单期（periodEnd）；"" = 自动按日期归期。
+  const [statementOverride, setStatementOverride] = useState<string>(
+    values?.creditCardStatementOverride ?? defaults.creditCardStatementOverride ?? "",
   );
 
   const [targetBalance, setTargetBalance] = useState<string>("");
@@ -164,6 +181,9 @@ export function TransactionForm({
       if (v.currency) setCurrency(v.currency as Currency);
       if (v.sourceAccountId !== undefined) setSourceAccountId(v.sourceAccountId);
       if (v.targetAccountId !== undefined) setTargetAccountId(v.targetAccountId);
+      if (v.occurredOn !== undefined) setOccurredOn(v.occurredOn);
+      if (v.creditCardStatementOverride !== undefined)
+        setStatementOverride(v.creditCardStatementOverride ?? "");
       if (v.amount !== undefined) setTrackedAmount(v.amount);
       if (v.categoryId !== undefined) setTrackedCategoryId(v.categoryId);
     } else if (state.success) {
@@ -171,6 +191,8 @@ export function TransactionForm({
       setCurrency(defaults.currency);
       setSourceAccountId(defaults.sourceAccountId ?? "");
       setTargetAccountId(defaults.targetAccountId ?? "");
+      setOccurredOn(defaults.occurredOn ?? todayIsoDate());
+      setStatementOverride(defaults.creditCardStatementOverride ?? "");
       setTargetBalance("");
       setTrackedAmount(defaults.amount ?? "");
       setTrackedCategoryId(defaults.categoryId ?? "");
@@ -211,6 +233,7 @@ export function TransactionForm({
     const pm = lookups.paymentMethods.find((m) => m.id === newPmId);
     if (pm?.defaultAccountId) {
       setSourceAccountId(pm.defaultAccountId);
+      setStatementOverride("");
     }
   }
 
@@ -219,6 +242,7 @@ export function TransactionForm({
       {state.success ? <InlineAlert>{state.success}</InlineAlert> : null}
       {state.error ? <InlineAlert tone="danger">{state.error}</InlineAlert> : null}
       <form ref={formRef} id={id} action={formAction} className="grid gap-4">
+        {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="occurredOn">日期</Label>
@@ -226,7 +250,8 @@ export function TransactionForm({
               id="occurredOn"
               name="occurredOn"
               required
-              defaultValue={values?.occurredOn ?? defaults.occurredOn ?? todayIsoDate()}
+              value={occurredOn}
+              onChange={setOccurredOn}
             />
           </div>
           <div className="grid gap-2">
@@ -412,7 +437,11 @@ export function TransactionForm({
               id="sourceAccountId"
               name="sourceAccountId"
               value={sourceAccountId}
-              onChange={(event) => setSourceAccountId(event.target.value)}
+              onChange={(event) => {
+                setSourceAccountId(event.target.value);
+                // 换了付款账户，之前手动指派的账单期对新卡无意义，重置为自动
+                setStatementOverride("");
+              }}
             >
               <option value="">不选择</option>
               {lookups.accounts.map((account) => (
@@ -451,21 +480,31 @@ export function TransactionForm({
 
         {(() => {
           const sourceAccount = lookups.accounts.find((a) => a.id === sourceAccountId);
-          const statements =
+          const config =
             sourceAccount?.type === "credit_card" && fieldConfig.showSource
-              ? lookups.creditCardStatementsByAccountId?.[sourceAccountId]
+              ? lookups.creditCardConfigsByAccountId?.[sourceAccountId]
               : undefined;
-          if (!statements || statements.length === 0) return null;
-          const defaultOverride =
-            values?.creditCardStatementOverride ?? defaults.creditCardStatementOverride ?? "";
+          // 以交易日期为锚实时算可选账单期（前 2 期 / 当期 / 后 1 期），
+          // 始终并入已选中的 override，避免历史指派落在窗口外时选不中。
+          const statements =
+            config && occurredOn ? buildStatementOptions(occurredOn, config, statementOverride) : [];
+
+          // 不渲染选择器时（如还款是「转入信用卡」，来源不是信用卡），
+          // 若已通过 defaults 指定了归属账单期（还款页会传），用隐藏字段提交，
+          // 否则这笔还款会按日期归期、在扣款日当天之后还款时落到下一期。
+          if (statements.length === 0) {
+            return statementOverride ? (
+              <input type="hidden" name="creditCardStatementOverride" value={statementOverride} />
+            ) : null;
+          }
           return (
             <div className="grid gap-2">
               <Label htmlFor="creditCardStatementOverride">归入账单</Label>
               <NativeSelect
                 id="creditCardStatementOverride"
                 name="creditCardStatementOverride"
-                defaultValue={defaultOverride}
-                key={sourceAccountId}
+                value={statementOverride}
+                onChange={(event) => setStatementOverride(event.target.value)}
               >
                 <option value="">自动（按日期）</option>
                 {statements.map((s) => (
@@ -475,7 +514,7 @@ export function TransactionForm({
                 ))}
               </NativeSelect>
               <p className="text-xs text-muted-foreground">
-                默认按交易日期落入对应账单。如卡公司有延迟可手动指派。
+                默认按交易日期落入对应账单。账单日前后的消费，卡公司可能算到上/下一期，可在此手动指派。
               </p>
             </div>
           );
@@ -497,6 +536,37 @@ export function TransactionForm({
       </form>
     </>
   );
+}
+
+type StatementOption = { periodEnd: string; dueDate: string; isCurrent: boolean };
+
+/**
+ * 以交易日期为锚算出可选账单期：前 2 期 + 当期 + 后 1 期。
+ * 「当期」指交易日期按卡的归期规则自动落入的那一期。
+ * 若已手动指派的 override 落在这个窗口之外，仍把它并进来，保证下拉能选中它。
+ */
+function buildStatementOptions(
+  occurredOn: string,
+  config: CreditCardConfig,
+  selectedOverride: string,
+): StatementOption[] {
+  const current = getStatementPeriod(occurredOn, config);
+  const periods = listAdjacentStatementPeriods(occurredOn, config, { past: 2, future: 1 });
+  const byPeriodEnd = new Map<string, string>();
+  for (const p of periods) {
+    byPeriodEnd.set(p.periodEnd, p.dueDate);
+  }
+  if (selectedOverride && !byPeriodEnd.has(selectedOverride)) {
+    const sel = getStatementPeriod(selectedOverride, config);
+    byPeriodEnd.set(sel.periodEnd, sel.dueDate);
+  }
+  return [...byPeriodEnd.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([periodEnd, dueDate]) => ({
+      periodEnd,
+      dueDate,
+      isCurrent: periodEnd === current.periodEnd,
+    }));
 }
 
 function formatStatementOption(s: {

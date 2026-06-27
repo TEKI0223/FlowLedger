@@ -1,11 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, paymentMethods } from "@/db/schema";
+import type { CreditCardConfig } from "@/domain/credit-card";
 import { listCategoryOptions } from "@/features/categories/data";
-import {
-  getCreditCardStatementOptions,
-  type CreditCardStatementOption,
-} from "@/features/credit-cards/data";
+import { getCreditCardConfigsByAccountId } from "@/features/credit-cards/data";
 import { syncAllCreditCardPaymentMethods } from "@/features/credit-cards/service";
 import { getCurrentUserId } from "@/lib/auth";
 
@@ -20,15 +18,15 @@ export type TransactionLookups = {
   }>;
   categories: Awaited<ReturnType<typeof listCategoryOptions>>;
   paymentMethods: Array<typeof paymentMethods.$inferSelect>;
-  /** 按信用卡 accountId 索引的可选账单期；非信用卡账户没有 entry */
-  creditCardStatementsByAccountId: Record<string, CreditCardStatementOption[]>;
+  /** 按信用卡 accountId 索引的归期配置；非信用卡账户没有 entry。表单据此以交易日期为锚算可选账单期。 */
+  creditCardConfigsByAccountId: Record<string, CreditCardConfig>;
 };
 
-export async function getTransactionLookups(anchor?: string): Promise<TransactionLookups> {
+export async function getTransactionLookups(): Promise<TransactionLookups> {
   const ownerUserId = await getCurrentUserId();
   await syncAllCreditCardPaymentMethods();
 
-  const [accountRows, categoryOptions, paymentMethodRows, creditCardStatementsByAccountId] =
+  const [accountRows, categoryOptions, paymentMethodRows, creditCardConfigsByAccountId] =
     await Promise.all([
       db
         .select({
@@ -48,13 +46,13 @@ export async function getTransactionLookups(anchor?: string): Promise<Transactio
         .from(paymentMethods)
         .where(and(eq(paymentMethods.enabled, true), eq(paymentMethods.ownerUserId, ownerUserId)))
         .orderBy(asc(paymentMethods.name)),
-      getCreditCardStatementOptions(anchor),
+      getCreditCardConfigsByAccountId(),
     ]);
 
   return {
     accounts: accountRows,
     categories: categoryOptions,
     paymentMethods: paymentMethodRows,
-    creditCardStatementsByAccountId,
+    creditCardConfigsByAccountId,
   };
 }

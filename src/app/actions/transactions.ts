@@ -21,6 +21,7 @@ import {
   deleteTransactionRecord,
   loadTransaction,
   replaceTransactionRecord,
+  setTransactionStatementOverride,
 } from "@/features/transactions/service";
 import { categories } from "@/db/schema";
 import { parseSplitsJson, validateSplits } from "@/lib/transaction-splits";
@@ -181,16 +182,43 @@ export async function updateTransaction(
 
   await replaceTransactionRecord(id, previous, result.transaction);
   revalidatePaths(transactionPaths(id));
-  redirect("/transactions");
+  redirect(safeReturnTo(stringField(formData, "returnTo")));
 }
 
-export async function deleteTransaction(id: string) {
+export async function deleteTransaction(id: string, formData?: FormData) {
   const previous = await loadTransaction(id);
   if (!previous) return;
 
   await deleteTransactionRecord(previous);
   revalidatePaths(transactionPaths(id));
-  redirect("/transactions");
+  redirect(safeReturnTo(formData ? stringField(formData, "returnTo") : undefined));
+}
+
+/**
+ * 在账单明细页把一笔交易移到相邻账单期（上一期 / 下一期）。
+ * 只改 creditCardStatementOverride，不动余额；不跳转，让当前账单页就地刷新。
+ * targetPeriodEnd 传空串表示恢复为「按日期自动归期」。
+ */
+export async function moveTransactionToStatement(args: {
+  id: string;
+  cardId: string;
+  fromPeriodEnd: string;
+  targetPeriodEnd: string;
+}) {
+  const previous = await loadTransaction(args.id);
+  if (!previous) return;
+
+  await setTransactionStatementOverride(args.id, args.targetPeriodEnd || null);
+
+  revalidatePaths([
+    "/",
+    "/accounts",
+    "/transactions",
+    `/transactions/${args.id}`,
+    `/credit-cards/${args.cardId}`,
+    `/credit-cards/${args.cardId}/statements/${args.fromPeriodEnd}`,
+    `/credit-cards/${args.cardId}/statements/${args.targetPeriodEnd}`,
+  ]);
 }
 
 export async function createQuickEntryTransaction(
@@ -427,6 +455,18 @@ async function assertPaymentMethod(paymentMethodId: string | undefined, currency
 
 function setOptionalFormValue(formData: FormData, name: string, value: string | null | undefined) {
   if (value) formData.set(name, value);
+}
+
+/**
+ * 校验编辑/删除后要返回的地址：只允许站内相对路径（防开放重定向）。
+ * 用于把列表的筛选条件（在 URL search params 里）原样带回去。
+ */
+function safeReturnTo(value: string | null | undefined): string {
+  const fallback = "/transactions";
+  if (!value) return fallback;
+  // 必须是 "/xxx" 这种站内绝对路径，且不能是 "//host"（协议相对 URL）
+  if (!value.startsWith("/") || value.startsWith("//")) return fallback;
+  return value;
 }
 
 function assertRequiredAccounts(transaction: z.infer<typeof transactionSchema>) {

@@ -157,6 +157,23 @@ export async function deleteTransactionRecord(previous: Transaction): Promise<vo
   });
 }
 
+/**
+ * 只更新一笔交易的「归入账单」覆盖值（creditCardStatementOverride），不碰余额。
+ * 给账单明细页「移到上一期 / 下一期」用：移动账期不影响任何账户余额，
+ * 所以无需走 replaceTransactionRecord 的回滚 + 重算。传 null 恢复为按日期自动归期。
+ */
+export async function setTransactionStatementOverride(
+  id: string,
+  periodEnd: string | null,
+): Promise<void> {
+  const ownerUserId = await getCurrentUserId();
+  await db
+    .update(transactions)
+    .set({ creditCardStatementOverride: periodEnd, updatedAt: nowIso() })
+    .where(and(eq(transactions.id, id), eq(transactions.ownerUserId, ownerUserId)))
+    .run();
+}
+
 export async function loadTransaction(id: string): Promise<Transaction | null> {
   const ownerUserId = await getCurrentUserId();
   const [row] = await db

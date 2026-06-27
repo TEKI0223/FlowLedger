@@ -17,19 +17,24 @@ const transactionToneClass: Record<string, string> = {
 
 type TransactionCardProps = {
   transaction: TransactionListItem;
+  /** 进编辑页时带上的返回地址（含当前筛选条件），保存/删除后跳回这里。 */
+  returnTo?: string;
 };
 
-export function TransactionCard({ transaction }: TransactionCardProps) {
+export function TransactionCard({ transaction, returnTo }: TransactionCardProps) {
   const dateParts = formatDateParts(transaction.occurredOn);
   const categoryLabel =
     transaction.category?.label ??
     transaction.category?.name ??
     transactionTypeLabels[transaction.type];
   const accountLine = formatAccountLine(transaction);
+  const href = returnTo
+    ? `/transactions/${transaction.id}?returnTo=${encodeURIComponent(returnTo)}`
+    : `/transactions/${transaction.id}`;
 
   return (
     <Link
-      href={`/transactions/${transaction.id}`}
+      href={href}
       className="grid grid-cols-[3.25rem_1fr_auto] items-center gap-3 rounded-lg border border-border bg-card px-3 py-3 text-card-foreground transition-colors hover:bg-muted/40 sm:grid-cols-[4rem_1fr_auto] sm:px-4"
     >
       <div className="flex h-14 flex-col items-center justify-center rounded-md bg-muted/50 text-center">

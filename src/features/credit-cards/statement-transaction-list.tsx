@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRightIcon, LayersIcon, ReceiptIcon } from "lucide-react";
 import { MoneyText } from "@/components/privacy/money-text";
 import { CategoryIcon } from "@/features/categories/category-icon-label";
+import { MoveStatementTransaction } from "./move-statement-transaction";
 import type { StatementSummary } from "./data";
 
 type Props = {
@@ -9,9 +10,23 @@ type Props = {
   currency: "JPY" | "CNY";
   /** 表头 label，例如「本期消费明细」「该期消费明细」。传 null 不渲染表头。 */
   label?: string | null;
+  /**
+   * 传入则在每笔普通消费行尾渲染「移到上一期 / 下一期」按钮。
+   * 只在单期账单明细页用；卡总览页不传，保持只读。
+   */
+  moveControl?: {
+    cardId: string;
+    prevPeriodEnd: string;
+    nextPeriodEnd: string;
+  };
 };
 
-export function StatementTransactionList({ statement, currency, label = "消费明细" }: Props) {
+export function StatementTransactionList({
+  statement,
+  currency,
+  label = "消费明细",
+  moveControl,
+}: Props) {
   type Row = {
     key: string;
     date: string;
@@ -25,10 +40,10 @@ export function StatementTransactionList({ statement, currency, label = "消费�
       key: `tx-${tx.id}`,
       date: tx.occurredOn,
       node: (
-        <li key={`tx-${tx.id}`}>
+        <li key={`tx-${tx.id}`} className="flex items-center pr-2">
           <Link
             href={`/transactions/${tx.id}`}
-            className="flex items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-muted/50"
+            className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-muted/50"
           >
             <CategoryIcon
               iconKey={tx.categoryIconKey ?? "other"}
@@ -47,8 +62,20 @@ export function StatementTransactionList({ statement, currency, label = "消费�
             <span className="shrink-0 font-semibold tabular-nums text-expense">
               <MoneyText amountMinor={tx.amountMinor} currency={currency} />
             </span>
-            <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/60" />
+            {moveControl ? null : (
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/60" />
+            )}
           </Link>
+          {moveControl ? (
+            <MoveStatementTransaction
+              id={tx.id}
+              cardId={moveControl.cardId}
+              fromPeriodEnd={statement.periodEnd}
+              prevPeriodEnd={moveControl.prevPeriodEnd}
+              nextPeriodEnd={moveControl.nextPeriodEnd}
+              className="ml-1"
+            />
+          ) : null}
         </li>
       ),
     });
