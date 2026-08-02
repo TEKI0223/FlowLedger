@@ -233,7 +233,9 @@ export function TransactionForm({
     const pm = lookups.paymentMethods.find((m) => m.id === newPmId);
     if (pm?.defaultAccountId) {
       setSourceAccountId(pm.defaultAccountId);
-      setStatementOverride("");
+      if (!isRepayingCreditCard(type, targetAccountId, lookups.accounts)) {
+        setStatementOverride("");
+      }
     }
   }
 
@@ -439,8 +441,10 @@ export function TransactionForm({
               value={sourceAccountId}
               onChange={(event) => {
                 setSourceAccountId(event.target.value);
-                // 换了付款账户，之前手动指派的账单期对新卡无意义，重置为自动
-                setStatementOverride("");
+                // 消费的账单期绑定在付款信用卡上；信用卡还款则绑定在转入的信用卡上。
+                if (!isRepayingCreditCard(type, targetAccountId, lookups.accounts)) {
+                  setStatementOverride("");
+                }
               }}
             >
               <option value="">不选择</option>
@@ -583,6 +587,16 @@ function shortDate(iso: string): string {
   // "2026-05-25" → "5/25"
   const [, m, d] = iso.split("-");
   return `${Number(m)}/${Number(d)}`;
+}
+
+function isRepayingCreditCard(
+  type: TransactionType,
+  targetAccountId: string,
+  accounts: Lookups["accounts"],
+): boolean {
+  if (type !== "transfer") return false;
+  const targetAccount = accounts.find((account) => account.id === targetAccountId);
+  return targetAccount?.type === "credit_card";
 }
 
 type TargetBalanceResult = { ok: true; delta: number } | { ok: false; error: string } | null;
