@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRightIcon, LayersIcon, ReceiptIcon } from "lucide-react";
 import { MoneyText } from "@/components/privacy/money-text";
+import { transactionTypeLabels } from "@/domain/finance";
 import { CategoryIcon } from "@/features/categories/category-icon-label";
 import { MoveStatementTransaction } from "./move-statement-transaction";
 import type { StatementSummary } from "./data";
@@ -52,7 +53,7 @@ export function StatementTransactionList({
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">
-                {tx.categoryName ?? "未分类"}
+                {tx.categoryName ?? transactionTypeLabels[tx.type]}
                 {tx.note ? (
                   <span className="font-normal text-muted-foreground"> · {tx.note}</span>
                 ) : null}

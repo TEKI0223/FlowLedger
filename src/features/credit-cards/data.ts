@@ -315,10 +315,10 @@ async function listCardStatementsByPeriodEnds(
 
   const installmentTxIds = cardInstallments.map((p) => p.originalTransactionId);
 
-  const cardExpensesConds = [
+  const cardChargeConds = [
     eq(transactions.sourceAccountId, cardAccountId),
     eq(transactions.ownerUserId, ownerUserId),
-    eq(transactions.type, "expense"),
+    inArray(transactions.type, ["expense", "transfer"]),
     or(
       and(gte(transactions.occurredOn, earliestStart), lte(transactions.occurredOn, latestEnd)),
       and(
@@ -328,14 +328,14 @@ async function listCardStatementsByPeriodEnds(
     ),
   ];
 
-  const [cardExpenses, repaymentTxs, categoryRows] = await Promise.all([
+  const [cardCharges, repaymentTxs, categoryRows] = await Promise.all([
     db
       .select()
       .from(transactions)
       .where(
         installmentTxIds.length > 0
-          ? and(...cardExpensesConds, notInArray(transactions.id, installmentTxIds))
-          : and(...cardExpensesConds),
+          ? and(...cardChargeConds, notInArray(transactions.id, installmentTxIds))
+          : and(...cardChargeConds),
       )
       .orderBy(asc(transactions.occurredOn)),
     db
@@ -374,7 +374,7 @@ async function listCardStatementsByPeriodEnds(
 
   return periodEnds.map((periodEnd) => {
     const period = getStatementPeriod(periodEnd, config);
-    const txs = cardExpenses.filter((tx) => {
+    const txs = cardCharges.filter((tx) => {
       if (tx.creditCardStatementOverride) {
         return tx.creditCardStatementOverride === period.periodEnd;
       }
