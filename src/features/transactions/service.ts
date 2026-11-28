@@ -53,8 +53,9 @@ export type CreateTransactionExtras = {
 export async function createTransactionRecord(
   transaction: Transaction,
   extras: CreateTransactionExtras = {},
+  ownerUserId?: string,
 ): Promise<void> {
-  return createTransactionRecords([{ transaction, extras }]);
+  return createTransactionRecords([{ transaction, extras }], ownerUserId);
 }
 
 /**
@@ -63,9 +64,10 @@ export async function createTransactionRecord(
  */
 export async function createTransactionRecords(
   items: Array<{ transaction: Transaction; extras?: CreateTransactionExtras }>,
+  ownerUserId?: string,
 ): Promise<void> {
   if (items.length === 0) return;
-  const ownerUserId = await getCurrentUserId();
+  const resolvedOwnerUserId = ownerUserId ?? (await getCurrentUserId());
   const timestamp = nowIso();
 
   await db.transaction(async (tx) => {
@@ -78,7 +80,7 @@ export async function createTransactionRecords(
         .insert(transactions)
         .values({
           id: transaction.id,
-          ownerUserId,
+          ownerUserId: resolvedOwnerUserId,
           occurredOn: transaction.occurredOn,
           type: transaction.type,
           amountMinor: transaction.money.amountMinor,
