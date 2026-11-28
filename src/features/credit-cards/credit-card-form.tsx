@@ -44,6 +44,8 @@ type CreditCardFormProps = {
     note?: string | null;
   };
   submitLabel: string;
+  /** 保存成功后要跳回的站内地址。不传则由 action 默认回信用卡详情页。 */
+  returnTo?: string;
 };
 
 export function CreditCardForm({
@@ -51,6 +53,7 @@ export function CreditCardForm({
   repaymentAccounts,
   defaults,
   submitLabel,
+  returnTo,
 }: CreditCardFormProps) {
   const [state, formAction] = useActionState<CreditCardActionState, FormData>(action, initialState);
   const values = state.values;
@@ -67,6 +70,7 @@ export function CreditCardForm({
     <>
       {state.error ? <InlineAlert tone="danger">{state.error}</InlineAlert> : null}
       <form action={formAction} className="grid gap-4">
+        {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
         <div className="grid gap-2">
           <Label htmlFor="name">信用卡名称</Label>
           <Input

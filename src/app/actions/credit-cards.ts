@@ -11,7 +11,7 @@ import {
   deleteCreditCardRecord,
   updateCreditCardRecord,
 } from "@/features/credit-cards/service";
-import { normalize, stringField } from "@/lib/form";
+import { normalize, safeReturnTo, stringField } from "@/lib/form";
 import { creditCardPaths, revalidatePaths } from "@/lib/revalidate";
 
 const creditCardSchema = z.object({
@@ -119,7 +119,8 @@ export async function createCreditCard(
   });
 
   revalidatePaths(creditCardPaths(id));
-  redirect(`/credit-cards/${id}`);
+  // 桌面端从弹窗里保存时会带 returnTo，跳回 /pc 的信用卡工作台而不是手机端详情页。
+  redirect(safeReturnTo(stringField(formData, "returnTo"), `/credit-cards/${id}`));
 }
 
 export async function updateCreditCard(
@@ -166,21 +167,25 @@ export async function updateCreditCard(
   });
 
   revalidatePaths(creditCardPaths(id, card.accountId));
-  redirect(`/credit-cards/${id}`);
+  redirect(safeReturnTo(stringField(formData, "returnTo"), `/credit-cards/${id}`));
 }
 
-export async function deleteCreditCard(id: string) {
+export async function deleteCreditCard(id: string, formData?: FormData) {
+  // 删除表单可以带 returnTo（桌面端），失败时把错误信息附回同一个页面。
+  const returnTo = formData ? stringField(formData, "returnTo") : undefined;
   const card = await getCreditCard(id);
-  if (!card) redirect("/credit-cards");
+  if (!card) redirect(safeReturnTo(returnTo, "/credit-cards"));
 
   const result = await deleteCreditCardRecord(id, card.accountId);
   revalidatePaths(creditCardPaths(id, card.accountId));
 
   if (!result.ok) {
-    redirect(`/credit-cards/${id}?error=${encodeURIComponent(result.error)}`);
+    const target = safeReturnTo(returnTo, `/credit-cards/${id}`);
+    const separator = target.includes("?") ? "&" : "?";
+    redirect(`${target}${separator}error=${encodeURIComponent(result.error)}`);
   }
 
-  redirect("/credit-cards");
+  redirect(safeReturnTo(returnTo, "/credit-cards"));
 }
 
 function parseDebtToBalanceMinor(

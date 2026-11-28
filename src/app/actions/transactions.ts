@@ -27,7 +27,7 @@ import { categories } from "@/db/schema";
 import { parseSplitsJson, validateSplits } from "@/lib/transaction-splits";
 import { todayIsoDate } from "@/lib/dates";
 import { getCurrentUserId } from "@/lib/auth";
-import { normalize, stringField } from "@/lib/form";
+import { normalize, safeReturnTo, stringField } from "@/lib/form";
 import { revalidatePaths, transactionPaths } from "@/lib/revalidate";
 
 const transactionSchema = z.object({
@@ -86,7 +86,7 @@ export async function createTransaction(
 
   await createTransactionRecord(result.transaction);
   revalidatePaths(transactionPaths(result.transaction.id));
-  redirect("/transactions");
+  redirect(safeReturnTo(stringField(formData, "returnTo"), "/transactions"));
 }
 
 export async function createEntryTransaction(
@@ -182,7 +182,7 @@ export async function updateTransaction(
 
   await replaceTransactionRecord(id, previous, result.transaction);
   revalidatePaths(transactionPaths(id));
-  redirect(safeReturnTo(stringField(formData, "returnTo")));
+  redirect(safeReturnTo(stringField(formData, "returnTo"), "/transactions"));
 }
 
 export async function deleteTransaction(id: string, formData?: FormData) {
@@ -191,7 +191,7 @@ export async function deleteTransaction(id: string, formData?: FormData) {
 
   await deleteTransactionRecord(previous);
   revalidatePaths(transactionPaths(id));
-  redirect(safeReturnTo(formData ? stringField(formData, "returnTo") : undefined));
+  redirect(safeReturnTo(formData ? stringField(formData, "returnTo") : undefined, "/transactions"));
 }
 
 /**
@@ -461,14 +461,6 @@ function setOptionalFormValue(formData: FormData, name: string, value: string | 
  * 校验编辑/删除后要返回的地址：只允许站内相对路径（防开放重定向）。
  * 用于把列表的筛选条件（在 URL search params 里）原样带回去。
  */
-function safeReturnTo(value: string | null | undefined): string {
-  const fallback = "/transactions";
-  if (!value) return fallback;
-  // 必须是 "/xxx" 这种站内绝对路径，且不能是 "//host"（协议相对 URL）
-  if (!value.startsWith("/") || value.startsWith("//")) return fallback;
-  return value;
-}
-
 function assertRequiredAccounts(transaction: z.infer<typeof transactionSchema>) {
   if (transaction.type === "income" && !transaction.targetAccountId) {
     throw new Error("收入需要选择入账账户");

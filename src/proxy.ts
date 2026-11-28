@@ -16,20 +16,22 @@ function detectIsPC(req: NextRequest): boolean {
 export async function proxy(req: NextRequest) {
   const { pathname, searchParams } = req.nextUrl;
 
-  // ?view=pc|mobile|auto -> persist preference as cookie, then redirect to clean URL
+  // ?view=pc|mobile|auto -> persist preference as cookie, then redirect to clean URL.
+  // Only these three values are device overrides: /stats uses ?view= for its own
+  // stats view (comparison, ranking, ...), and swallowing those would break it.
   const viewOverride = searchParams.get("view");
-  if (viewOverride) {
+  if (viewOverride === "pc" || viewOverride === "mobile" || viewOverride === "auto") {
     const url = req.nextUrl.clone();
     url.searchParams.delete("view");
     const res = NextResponse.redirect(url);
-    if (viewOverride === "pc" || viewOverride === "mobile") {
+    if (viewOverride === "auto") {
+      res.cookies.delete(VIEW_COOKIE);
+    } else {
       res.cookies.set(VIEW_COOKIE, viewOverride, {
         path: "/",
         maxAge: 60 * 60 * 24 * 365,
         sameSite: "lax",
       });
-    } else if (viewOverride === "auto") {
-      res.cookies.delete(VIEW_COOKIE);
     }
     return res;
   }
@@ -73,6 +75,8 @@ export async function proxy(req: NextRequest) {
 const PC_REWRITES: ReadonlyArray<readonly [publicPath: string, pcPath: string]> = [
   ["/", "/pc"],
   ["/transactions", "/pc/transactions"],
+  ["/stats", "/pc/stats"],
+  ["/credit-cards", "/pc/credit-cards"],
 ];
 
 export const config = {

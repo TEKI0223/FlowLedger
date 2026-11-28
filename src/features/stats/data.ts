@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accounts, categories, transactions } from "@/db/schema";
+import { accounts, categories, paymentMethods, transactions } from "@/db/schema";
 import {
   convertToCurrency,
   formatMoney,
@@ -27,15 +27,33 @@ export type StatsRange = (typeof statsRangeOptions)[number]["value"];
 
 export type StatsSummary = Awaited<ReturnType<typeof getStatsSummary>>;
 
-type MonthMetric = {
+export type MonthMetric = {
   JPY: CurrencyMonthMetric;
   CNY: CurrencyMonthMetric;
 };
 
-type CurrencyMonthMetric = {
+export type CurrencyMonthMetric = {
   incomeMinor: number;
   expenseMinor: number;
   balanceMinor: number;
+  expenseCount: number;
+};
+
+export type MonthlyChangeRow = {
+  month: string;
+  label: string;
+  current: MonthMetric;
+  previous: MonthMetric;
+};
+
+/** 某个维度（分类、支付方式）在选定月与上个月的支出对比。 */
+export type BreakdownChangeItem = {
+  id: string;
+  label: string;
+  iconKey: string | null;
+  currentByCurrency: Record<Currency, number>;
+  previousByCurrency: Record<Currency, number>;
+  countByCurrency: Record<Currency, number>;
 };
 
 export async function getStatsSummary(params: { range: StatsRange; categoryMonth?: string }) {
@@ -45,23 +63,33 @@ export async function getStatsSummary(params: { range: StatsRange; categoryMonth
   const currentMonth = today.slice(0, 7);
   const rankingMonth = validMonthKey(params.categoryMonth) ?? currentMonth;
 
-  const [comparison, categoryRanking, monthlyTrend, netWorth, creditCardOverview, availableMonths] =
-    await Promise.all([
-      getMonthlyComparison(ownerUserId),
-      getCategoryRanking({ range: params.range, month: rankingMonth, rateCnyToJpy, ownerUserId }),
-      getMonthlyTrend(ownerUserId),
-      getNetWorthStats(rateCnyToJpy, ownerUserId),
-      getCreditCardOverview(),
-      getAvailableTransactionMonths(ownerUserId),
-    ]);
+  const [
+    comparison,
+    monthly,
+    categoryRanking,
+    breakdownChange,
+    netWorth,
+    creditCardOverview,
+    availableMonths,
+  ] = await Promise.all([
+    getMonthlyComparison(ownerUserId),
+    getMonthlySeries(ownerUserId),
+    getCategoryRanking({ range: params.range, month: rankingMonth, rateCnyToJpy, ownerUserId }),
+    getBreakdownChange({ month: rankingMonth, ownerUserId }),
+    getNetWorthStats(rateCnyToJpy, ownerUserId),
+    getCreditCardOverview(),
+    getAvailableTransactionMonths(ownerUserId),
+  ]);
 
   return {
     rateCnyToJpy,
     selectedRange: params.range,
     categoryMonth: rankingMonth,
     comparison,
+    monthlyChange: monthly.change,
     categoryRanking,
-    monthlyTrend,
+    breakdownChange,
+    monthlyTrend: monthly.trend,
     netWorth,
     creditCardOverview,
     availableMonths,
@@ -114,11 +142,7 @@ async function getCategoryRanking({
       ),
     );
 
-  const categoryRows = await db.select().from(categories);
-  const categoryOptions = buildCategoryOptions(categoryRows);
-  const labelById = new Map(categoryOptions.map((category) => [category.id, category.label]));
-  const iconKeyById = buildResolvedCategoryIconKeyMap(categoryRows);
-  const categoryById = new Map(categoryRows.map((category) => [category.id, category]));
+  const categoryLabels = await getCategoryLabels();
   const grouped = new Map<
     string,
     {
@@ -133,12 +157,9 @@ async function getCategoryRanking({
   for (const row of rows) {
     const jpyAmountMinor = toJpyMinor(row.amountMinor, row.currency, rateCnyToJpy);
     const key = row.categoryId ?? "uncategorized";
-    const category = row.categoryId ? categoryById.get(row.categoryId) : null;
     const current = grouped.get(key) ?? {
-      label: row.categoryId
-        ? (labelById.get(row.categoryId) ?? category?.name ?? "未分类")
-        : "未分类",
-      iconKey: row.categoryId ? (iconKeyById.get(row.categoryId) ?? null) : null,
+      label: categoryLabels.label(row.categoryId ?? null),
+      iconKey: categoryLabels.iconKey(row.categoryId ?? null),
       amountByCurrency: { JPY: 0, CNY: 0 },
       jpyEquivalentMinor: 0,
       count: 0,
@@ -180,26 +201,156 @@ async function getCategoryRanking({
   };
 }
 
-async function getMonthlyTrend(ownerUserId: string) {
+/** 分类的显示口径（父级/子级拼接标签 + 继承来的图标）在多个统计里共用。 */
+async function getCategoryLabels() {
+  const categoryRows = await db.select().from(categories);
+  const labelById = new Map(
+    buildCategoryOptions(categoryRows).map((category) => [category.id, category.label]),
+  );
+  const nameById = new Map(categoryRows.map((category) => [category.id, category.name]));
+  const iconKeyById = buildResolvedCategoryIconKeyMap(categoryRows);
+
+  return {
+    label: (categoryId: string | null) =>
+      categoryId ? (labelById.get(categoryId) ?? nameById.get(categoryId) ?? "未分类") : "未分类",
+    iconKey: (categoryId: string | null) =>
+      categoryId ? (iconKeyById.get(categoryId) ?? null) : null,
+  };
+}
+
+/** 选定月 vs 上个月的支出结构对比，分类和支付方式两个维度共用一次取数。 */
+async function getBreakdownChange({ month, ownerUserId }: { month: string; ownerUserId: string }) {
+  const current = dayjs(`${month}-01`);
+  const previous = current.subtract(1, "month");
+  const [rows, categoryLabels, paymentMethodRows] = await Promise.all([
+    db
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.type, "expense"),
+          eq(transactions.ownerUserId, ownerUserId),
+          eq(transactions.includeInExpenseStats, true),
+          gte(transactions.occurredOn, previous.format(ISO_DATE)),
+          lt(transactions.occurredOn, current.add(1, "month").format(ISO_DATE)),
+        ),
+      ),
+    getCategoryLabels(),
+    db.select().from(paymentMethods).where(eq(paymentMethods.ownerUserId, ownerUserId)),
+  ]);
+  const paymentMethodNameById = new Map(paymentMethodRows.map((item) => [item.id, item.name]));
+
+  return {
+    month,
+    monthLabel: current.format("YYYY年M月"),
+    previousMonth: previous.format("YYYY-MM"),
+    previousMonthLabel: previous.format("YYYY年M月"),
+    byCategory: groupBreakdownChange(rows, month, (row) => ({
+      id: row.categoryId ?? "uncategorized",
+      label: categoryLabels.label(row.categoryId ?? null),
+      iconKey: categoryLabels.iconKey(row.categoryId ?? null),
+    })),
+    byPaymentMethod: groupBreakdownChange(rows, month, (row) => ({
+      id: row.paymentMethodId ?? "unassigned",
+      label: row.paymentMethodId
+        ? (paymentMethodNameById.get(row.paymentMethodId) ?? "已删除的支付方式")
+        : "未记支付方式",
+      iconKey: null,
+    })),
+  };
+}
+
+function groupBreakdownChange(
+  rows: Array<typeof transactions.$inferSelect>,
+  currentMonth: string,
+  keyOf: (row: typeof transactions.$inferSelect) => {
+    id: string;
+    label: string;
+    iconKey: string | null;
+  },
+): BreakdownChangeItem[] {
+  const grouped = new Map<string, BreakdownChangeItem>();
+
+  for (const row of rows) {
+    const key = keyOf(row);
+    const item =
+      grouped.get(key.id) ??
+      ({
+        id: key.id,
+        label: key.label,
+        iconKey: key.iconKey,
+        currentByCurrency: { JPY: 0, CNY: 0 },
+        previousByCurrency: { JPY: 0, CNY: 0 },
+        countByCurrency: { JPY: 0, CNY: 0 },
+      } satisfies BreakdownChangeItem);
+    if (row.occurredOn.startsWith(currentMonth)) {
+      item.currentByCurrency[row.currency] += Math.abs(row.amountMinor);
+      item.countByCurrency[row.currency] += 1;
+    } else {
+      item.previousByCurrency[row.currency] += Math.abs(row.amountMinor);
+    }
+    grouped.set(key.id, item);
+  }
+
+  return [...grouped.values()];
+}
+
+type MonthlyMetricEntry = {
+  month: string;
+  label: string;
+  shortLabel: string;
+  metric: MonthMetric;
+};
+
+/**
+ * 近 12 个月的月度指标，月度趋势和月度变化共用同一次取数。
+ * 实际多取 1 个月，用来给月度变化里最早那一行提供环比基数。
+ */
+async function getMonthlySeries(ownerUserId: string) {
   const current = dayjs().startOf("month");
-  const months = Array.from({ length: 12 }, (_, index) => current.subtract(11 - index, "month"));
+  const months = Array.from({ length: 13 }, (_, index) => current.subtract(12 - index, "month"));
   const rows = await getTransactionRowsBetween(
     months[0].format(ISO_DATE),
     current.add(1, "month").format(ISO_DATE),
     ownerUserId,
   );
-  const items = months.map((month) => {
+  const entries: MonthlyMetricEntry[] = months.map((month) => {
     const key = month.format("YYYY-MM");
-    const metric = monthMetric(rows, key);
     return {
       month: key,
-      label: `${month.month() + 1}月`,
-      expenseByCurrency: {
-        JPY: metric.JPY.expenseMinor,
-        CNY: metric.CNY.expenseMinor,
-      },
+      label: month.format("YYYY年M月"),
+      shortLabel: `${month.month() + 1}月`,
+      metric: monthMetric(rows, key),
     };
   });
+
+  return { trend: buildMonthlyTrend(entries.slice(1)), change: buildMonthlyChange(entries) };
+}
+
+/** 从最新月份往回排，每一行带上它的上月指标作为环比基数。 */
+function buildMonthlyChange(entries: MonthlyMetricEntry[]) {
+  const items: MonthlyChangeRow[] = [];
+  for (let index = entries.length - 1; index >= 1; index -= 1) {
+    items.push({
+      month: entries[index].month,
+      label: entries[index].label,
+      current: entries[index].metric,
+      previous: entries[index - 1].metric,
+    });
+  }
+
+  return { items };
+}
+
+function buildMonthlyTrend(entries: MonthlyMetricEntry[]) {
+  const items = entries.map((entry) => ({
+    month: entry.month,
+    label: entry.shortLabel,
+    expenseByCurrency: {
+      JPY: entry.metric.JPY.expenseMinor,
+      CNY: entry.metric.CNY.expenseMinor,
+    },
+  }));
   const maxByCurrency = {
     JPY: Math.max(...items.map((item) => item.expenseByCurrency.JPY), 0),
     CNY: Math.max(...items.map((item) => item.expenseByCurrency.CNY), 0),
@@ -342,8 +493,8 @@ async function getTransactionRowsBetween(start: string, end: string, ownerUserId
 
 function monthMetric(rows: Array<typeof transactions.$inferSelect>, month: string): MonthMetric {
   const metric: MonthMetric = {
-    JPY: { incomeMinor: 0, expenseMinor: 0, balanceMinor: 0 },
-    CNY: { incomeMinor: 0, expenseMinor: 0, balanceMinor: 0 },
+    JPY: { incomeMinor: 0, expenseMinor: 0, balanceMinor: 0, expenseCount: 0 },
+    CNY: { incomeMinor: 0, expenseMinor: 0, balanceMinor: 0, expenseCount: 0 },
   };
   for (const row of rows) {
     if (!row.occurredOn.startsWith(month)) continue;
@@ -352,6 +503,7 @@ function monthMetric(rows: Array<typeof transactions.$inferSelect>, month: strin
     }
     if (row.type === "expense" && row.includeInExpenseStats) {
       metric[row.currency].expenseMinor += Math.abs(row.amountMinor);
+      metric[row.currency].expenseCount += 1;
     }
   }
   metric.JPY.balanceMinor = metric.JPY.incomeMinor - metric.JPY.expenseMinor;
@@ -364,6 +516,7 @@ function averageMetric(metrics: CurrencyMonthMetric[]): CurrencyMonthMetric {
     incomeMinor: Math.round(metrics.reduce((sum, item) => sum + item.incomeMinor, 0) / 3),
     expenseMinor: Math.round(metrics.reduce((sum, item) => sum + item.expenseMinor, 0) / 3),
     balanceMinor: Math.round(metrics.reduce((sum, item) => sum + item.balanceMinor, 0) / 3),
+    expenseCount: Math.round(metrics.reduce((sum, item) => sum + item.expenseCount, 0) / 3),
   };
 }
 

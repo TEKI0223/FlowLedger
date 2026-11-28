@@ -8,6 +8,7 @@ import { CategoryIconLabel } from "@/features/categories/category-icon-label";
 import { cn } from "@/lib/utils";
 import { CurrencySwitch } from "./controls";
 import type { StatsRange, StatsSummary } from "./data";
+import { formatPercentDiff } from "./format";
 
 export function MonthlyComparison({
   comparison,
@@ -80,7 +81,10 @@ export function MonthlyComparison({
                 <MoneyText amountMinor={row.current} currency={currency} />
               </p>
               <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                <MetricMini label="上月" value={<MoneyText amountMinor={row.last} currency={currency} />} />
+                <MetricMini
+                  label="上月"
+                  value={<MoneyText amountMinor={row.last} currency={currency} />}
+                />
                 <MetricMini
                   label="三月均"
                   value={<MoneyText amountMinor={row.average} currency={currency} />}
@@ -214,10 +218,7 @@ export function MonthlyTrend({ summary, currency }: { summary: StatsSummary; cur
             {summary.monthlyTrend.items.map((item) => (
               <details key={item.month} className="group grid gap-2 text-center">
                 <summary className="grid cursor-pointer list-none gap-2 marker:hidden">
-                  <span
-                    title={item.month}
-                    className="flex h-40 items-end rounded-md bg-muted"
-                  >
+                  <span title={item.month} className="flex h-40 items-end rounded-md bg-muted">
                     <span
                       className="block w-full rounded-md bg-expense/80 transition-colors group-open:bg-expense"
                       style={{
@@ -280,22 +281,26 @@ export function NetWorth({ summary }: { summary: StatsSummary }) {
                 net.totalJpyMinor === null ? (
                   "缺少汇率"
                 ) : (
-                  <MoneyText amountMinor={net.totalJpyMinor} currency="JPY" showCurrencyCode={false} />
+                  <MoneyText
+                    amountMinor={net.totalJpyMinor}
+                    currency="JPY"
+                    showCurrencyCode={false}
+                  />
                 )
               }
               note={
-                net.delta30dJpyMinor === null
-                  ? "缺少汇率"
-                  : (
-                      <>
-                        30 天 {net.delta30dJpyMinor >= 0 ? "+" : ""}
-                        <MoneyText
-                          amountMinor={net.delta30dJpyMinor}
-                          currency="JPY"
-                          showCurrencyCode={false}
-                        />
-                      </>
-                    )
+                net.delta30dJpyMinor === null ? (
+                  "缺少汇率"
+                ) : (
+                  <>
+                    30 天 {net.delta30dJpyMinor >= 0 ? "+" : ""}
+                    <MoneyText
+                      amountMinor={net.delta30dJpyMinor}
+                      currency="JPY"
+                      showCurrencyCode={false}
+                    />
+                  </>
+                )
               }
             />
           </div>
@@ -359,7 +364,9 @@ export function CreditCardOverview({ summary }: { summary: StatsSummary }) {
                 </div>
                 <CardStat
                   label="本期消费"
-                  value={<MoneyText amountMinor={card.currentSpendMinor} currency={card.currency} />}
+                  value={
+                    <MoneyText amountMinor={card.currentSpendMinor} currency={card.currency} />
+                  }
                 />
                 <CardStat
                   label="待还"
@@ -386,15 +393,7 @@ function MetricMini({ label, value, note }: { label: string; value: ReactNode; n
   );
 }
 
-function MetricBox({
-  label,
-  value,
-  note,
-}: {
-  label: string;
-  value: ReactNode;
-  note?: ReactNode;
-}) {
+function MetricBox({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
   return (
     <div className="rounded-lg bg-muted/50 px-3 py-2.5">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
@@ -421,10 +420,4 @@ function CardStat({
       </span>
     </div>
   );
-}
-
-function formatPercentDiff(current: number, baseline: number): string {
-  if (baseline === 0) return current === 0 ? "0%" : "+∞";
-  const percent = ((current - baseline) / Math.abs(baseline)) * 100;
-  return `${percent >= 0 ? "+" : ""}${percent.toFixed(0)}%`;
 }

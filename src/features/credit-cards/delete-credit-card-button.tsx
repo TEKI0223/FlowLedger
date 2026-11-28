@@ -18,9 +18,11 @@ import { Button } from "@/components/ui/button";
 type DeleteCreditCardButtonProps = {
   id: string;
   name: string;
+  /** 删除后要跳回的站内地址；失败时错误信息也会附加到这个地址上。 */
+  returnTo?: string;
 };
 
-export function DeleteCreditCardButton({ id, name }: DeleteCreditCardButtonProps) {
+export function DeleteCreditCardButton({ id, name, returnTo }: DeleteCreditCardButtonProps) {
   return (
     <AlertDialog>
       <AlertDialogTrigger
@@ -46,6 +48,7 @@ export function DeleteCreditCardButton({ id, name }: DeleteCreditCardButtonProps
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <form action={deleteCreditCard.bind(null, id)}>
+            {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
             <ConfirmDelete />
           </form>
         </AlertDialogFooter>

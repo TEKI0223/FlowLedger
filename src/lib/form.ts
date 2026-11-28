@@ -17,6 +17,16 @@ export function normalizedField(formData: FormData, key: string): string | undef
   return normalize(stringField(formData, key));
 }
 
+/**
+ * 站内跳转地址白名单：必须是 "/xxx" 这种站内绝对路径，
+ * 不能是 "//host" 这种协议相对 URL（会跳到外站）。
+ */
+export function safeReturnTo(value: string | null | undefined, fallback: string): string {
+  if (!value) return fallback;
+  if (!value.startsWith("/") || value.startsWith("//")) return fallback;
+  return value;
+}
+
 export type ParsedAmount = { ok: true; amountMinor: number } | { ok: false; error: string };
 
 /**
